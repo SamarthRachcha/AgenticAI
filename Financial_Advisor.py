@@ -3,8 +3,8 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
 # API keys
-GOOGLE_API_KEY = "AIzaSyDuZsQenwppfJzFmfgDHwg0AfpK5rkcSwE"
-NEWS_API_KEY = "901a668e598d4e448efbb07f6d7008c5"
+GOOGLE_API_KEY = ""
+NEWS_API_KEY = ""
 
 def calculate_compound_interest(principal, rate, years):
     amount = principal * (1 + rate/12)**(12 * years)
