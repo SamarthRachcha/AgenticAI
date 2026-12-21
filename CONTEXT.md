@@ -33,7 +33,8 @@ of `SimpleFinancialAgent`, not the focus of this project).
 | `README.md` | Still only `# AgenticAI` |
 | `.agents/skills/`, `skills-lock.json` | Installed agent skills (not yet committed); see repo-root session notes |
 
-There is no `requirements.txt` yet (see §7 for the dependency list).
+Deployment files: `requirements.txt` (backend deps + gunicorn) and
+`render.yaml` (Render Blueprint) — see §7.2. Versions are unpinned.
 
 ## 3. Request flow
 
@@ -109,8 +110,9 @@ export NEWS_API_KEY="..."     # optional (real headlines)
 # _content_to_text() flattens to plain text (signature extras are dropped).
 ```
 
-Dependencies (not pinned, no manifest yet): `langchain-google-genai`,
-`langchain-core`, `requests` (news), optional `yfinance`. LangChain/`requests`
+Dependencies (unpinned, listed in `requirements.txt`): `flask`,
+`flask-cors`, `langchain-google-genai`, `langchain-core`, `requests` (news),
+`gunicorn` (production server), optional `yfinance`. LangChain/`requests`
 are imported lazily, so the pure calculators, extraction, routing and tests
 run with the stdlib alone — `ChatGoogleGenerativeAI` import failure surfaces
 as a clear `RuntimeError` only when the agent is actually constructed without
@@ -140,6 +142,38 @@ when the backend isn't reachable). In dev, `vite.config.js` proxies `/ask`
 to Flask, so the UI fetches the relative `/ask` URL; for a separately deployed
 build, set `VITE_API_URL` (see `frontend/.env.example`).
 
+### 7.2 Deploying the backend
+
+Backend = Flask `app.py` served by gunicorn (`app:app`). The repo root has
+`requirements.txt` and a Render Blueprint (`render.yaml`); the frontend
+deploys separately.
+
+**Render (easiest, git-connected):**
+
+1. Push the latest code to GitHub (`main`).
+2. In the Render dashboard: *New → Blueprint* (or *Web Service*), connect the
+   `AgenticAI` repo. With the Blueprint, settings come from `render.yaml`:
+   build `pip install -r requirements.txt`,
+   start `gunicorn app:app --timeout 120`.
+3. When prompted, set env vars: `GOOGLE_API_KEY` (required), `NEWS_API_KEY`
+   (optional). `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite` in the
+   Blueprint. Never commit real keys.
+4. Deploy. Your backend URL looks like
+   `https://agenticai-backend.onrender.com`; test with
+   `POST /ask {"query": "explain diversification"}`.
+   Note: the free plan spins down when idle — the first request after idle
+   can take ~a minute (cold start).
+
+**Any other host (Railway, Fly.io, a VPS):** same recipe —
+install `requirements.txt`, set the env vars above, and run
+`gunicorn app:app --bind 0.0.0.0:$PORT --timeout 120`
+(most hosts inject `$PORT`; locally `python app.py` also honours `$PORT`,
+default 5000). Keep `FLASK_DEBUG` unset in production.
+
+After deploying, point the frontend at it: deploy `frontend/` (e.g. Vercel,
+with root directory `frontend`) with
+`VITE_API_URL=https://<your-backend>/ask`.
+
 ## 8. Agent behaviour
 
 - **Constructor injection:** `SimpleFinancialAgent(api_key=None, model=None,
@@ -168,7 +202,10 @@ build, set `VITE_API_URL` (see `frontend/.env.example`).
    (shared history across web users; needs `GOOGLE_API_KEY` in the environment
    before startup), `index.html` still hardcodes `127.0.0.1:5000` and has no
    fetch error handling. Fixing those is out of scope for the main file.
-3. **No dependency manifest** (`requirements.txt`) or packaging yet.
+3. **Unpinned dependencies** in `requirements.txt`; no packaging
+   (`pyproject.toml`) yet. The backend is deploy-ready via gunicorn
+   (see §7.2), but `app.py` still constructs one global agent at import,
+   so a missing `GOOGLE_API_KEY` fails startup rather than degrading.
 4. NewsAPI `q=` uses the raw user sentence; long questions may return weaker
    results. yfinance data can be delayed and `info` fields vary by ticker.
 5. ⚠️ **Rotate the API keys hardcoded in the reference versions** in `../`

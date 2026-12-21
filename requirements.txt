@@ -1,0 +1,9 @@
+flask
+flask-cors
+langchain-core
+langchain-google-genai
+requests
+gunicorn
+# Optional: enables real yfinance market/stock data in Financial_Advisor.py
+# (without it, those features degrade gracefully):
+# yfinance

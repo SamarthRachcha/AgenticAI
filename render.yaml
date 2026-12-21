@@ -1,0 +1,18 @@
+# Render Blueprint - backend only (Flask API).
+# The React frontend in frontend/ deploys separately (e.g. Vercel/Netlify).
+# Docs: https://render.com/docs/deploy-flask
+services:
+  - type: web
+    name: agenticai-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # Gemini calls can be slow; default 30s worker timeout is too small.
+    startCommand: gunicorn app:app --timeout 120
+    envVars:
+      - key: GOOGLE_API_KEY  # prompted in the Render dashboard, never committed
+        sync: false
+      - key: NEWS_API_KEY    # optional (real headlines)
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
