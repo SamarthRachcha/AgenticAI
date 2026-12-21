@@ -1,0 +1,207 @@
+/* Chat UI — dark gray to black theme:
+   page #0a0a0a (no chat panel), user bubble #2e2e2e, borders #333–#404040,
+   light-gray send button. Assistant replies are plain text (no bubble). */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100vh;
+  padding: 16px;
+}
+
+.header {
+  width: 100%;
+  max-width: 800px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0 16px;
+}
+
+.header h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  color: #f5f5f5;
+}
+
+.clear-btn {
+  background: transparent;
+  color: #a3a3a3;
+  border: 1px solid #404040;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.clear-btn:hover:not(:disabled) {
+  color: #f5f5f5;
+  border-color: #737373;
+}
+
+.clear-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.chatbox {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  width: 100%;
+  max-width: 800px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.message {
+  margin: 6px 0;
+  padding: 10px 15px;
+  border-radius: 10px;
+  max-width: 80%;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Only user text gets a bubble */
+.message.user {
+  background: #2e2e2e;
+  border: 1px solid #404040;
+  color: #f5f5f5;
+  align-self: flex-end;
+}
+
+/* Assistant replies: plain text only, no bubble */
+.message.assistant {
+  background: transparent;
+  color: #e5e5e5;
+  align-self: stretch;
+  max-width: 100%;
+  padding: 6px 4px;
+  border-radius: 0;
+}
+
+/* Assistant markdown rendering (bold/headings/bullets from the model) */
+.message.assistant .md-heading {
+  font-weight: 700;
+  font-size: 1.05em;
+  margin-top: 0.6em;
+}
+
+.message.assistant code {
+  background: #262626;
+  border-radius: 4px;
+  padding: 0 4px;
+  font-family: inherit;
+}
+
+.message.thinking {
+  opacity: 0.7;
+  font-style: italic;
+  color: #a3a3a3;
+}
+
+.suggestions {
+  width: 100%;
+  max-width: 800px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.chip {
+  background: #1f1f1f;
+  color: #d4d4d4;
+  border: 1px solid #333333;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.chip:hover:not(:disabled) {
+  border-color: #737373;
+  color: #ffffff;
+}
+
+.chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.composer {
+  display: flex;
+  width: 100%;
+  max-width: 800px;
+  margin-top: 12px;
+  gap: 8px;
+}
+
+.composer input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #333333;
+  border-radius: 8px;
+  font-size: 1rem;
+  font-family: inherit;
+  background: #1f1f1f;
+  color: #f5f5f5;
+}
+
+.composer input::placeholder {
+  color: #737373;
+}
+
+.composer input:focus-visible {
+  outline: 2px solid #a3a3a3;
+  outline-offset: 2px;
+}
+
+.composer button {
+  padding: 10px 20px;
+  border: none;
+  background: #e5e5e5;
+  color: #0a0a0a;
+  font-weight: bold;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.composer button:hover:not(:disabled) {
+  background: #ffffff;
+}
+
+.composer button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.footer-note {
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+  color: #737373;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .message {
+    max-width: 92%;
+  }
+
+  .message.assistant {
+    max-width: 100%;
+  }
+
+  .header h1 {
+    font-size: 1.2rem;
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "version": 2,
+  "skills": {
+    "ai-agent-bundle": {
+      "source": "mayurrathi/awesome-agent-skills",
+      "commit": "58e9156404b82307d3430762e3beee478fa2a262",
+      "sourceType": "github",
+      "skillPath": "skills/ai-agent-bundle/SKILL.md"
+    },
+    "ai-agent-development": {
+      "source": "mayurrathi/awesome-agent-skills",
+      "commit": "58e9156404b82307d3430762e3beee478fa2a262",
+      "sourceType": "github",
+      "skillPath": "skills/ai-agent-development/SKILL.md"
+    },
+    "ai-agents-architect": {
+      "source": "mayurrathi/awesome-agent-skills",
+      "commit": "58e9156404b82307d3430762e3beee478fa2a262",
+      "sourceType": "github",
+      "skillPath": "skills/ai-agents-architect/SKILL.md"
+    },
+    "ai-dev-workflows": {
+      "source": "mayurrathi/awesome-agent-skills",
+      "commit": "58e9156404b82307d3430762e3beee478fa2a262",
+      "sourceType": "github",
+      "skillPath": "skills/ai-dev-workflows/SKILL.md"
+    },
+    "ai-engineer": {
+      "source": "mayurrathi/awesome-agent-skills",
+      "commit": "58e9156404b82307d3430762e3beee478fa2a262",
+      "sourceType": "github",
+      "skillPath": "skills/ai-engineer/SKILL.md"
+    },
+    "ai-ml": {
+      "source": "mayurrathi/awesome-agent-skills",
+      "commit": "58e9156404b82307d3430762e3beee478fa2a262",
+      "sourceType": "github",
+      "skillPath": "skills/ai-ml/SKILL.md"
+    },
+    "python-code-quality": {
+      "source": "laurigates/claude-plugins",
+      "commit": "f0fdbbc5402bac361e5d6ea125cfc7b94ad1c78e",
+      "sourceType": "github",
+      "skillPath": "python-plugin/skills/python-code-quality/SKILL.md",
+      "computedHash": "5036aff3b7a6f63c5a354c21c4a25d95032e020ba09930f7b22bc824e9ae46d6"
+    },
+    "python-design-patterns": {
+      "source": "wshobson/agents",
+      "commit": "c96b5f6552dba32e4492307493ee613581430715",
+      "sourceType": "github",
+      "skillPath": "plugins/python-development/skills/python-design-patterns/SKILL.md",
+      "computedHash": "bb31c26764cb2bf8f19955e1610e8102509cb1569e1575a413ffb3ada23a3c16"
+    },
+    "python-error-handling": {
+      "source": "wshobson/agents",
+      "commit": "c96b5f6552dba32e4492307493ee613581430715",
+      "sourceType": "github",
+      "skillPath": "plugins/python-development/skills/python-error-handling/SKILL.md",
+      "computedHash": "1f1da6dd6e89c36d28660728512bcb93b17d4f210ddfa727e1b519147fea20b9"
+    },
+    "python-project-structure": {
+      "source": "wshobson/agents",
+      "commit": "c96b5f6552dba32e4492307493ee613581430715",
+      "sourceType": "github",
+      "skillPath": "plugins/python-development/skills/python-project-structure/SKILL.md",
+      "computedHash": "b7d35eb6783ddf2a99c130dc570e47341fd78749024382a6f74d146024404918"
+    }
+  }
+}
