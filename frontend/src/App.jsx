@@ -71,6 +71,8 @@ function AssistantContent({ content }) {
 
 export default function App() {
   const [messages, setMessages] = useState([WELCOME])
+  // Suggestions the user has already chosen: they stop being offered.
+  const [usedSuggestions, setUsedSuggestions] = useState([])
   const [input, setInput] = useState('')
   const [isSending, setIsSending] = useState(false)
   const messagesRef = useRef(null)
@@ -137,8 +139,13 @@ export default function App() {
   function handleClear() {
     if (isSending) return
     setMessages([WELCOME])
+    setUsedSuggestions([])
     setInput('')
   }
+
+  const visibleSuggestions = SUGGESTIONS.filter(
+    (suggestion) => !usedSuggestions.includes(suggestion),
+  )
 
   return (
     <div className="app">
@@ -164,22 +171,37 @@ export default function App() {
             )}
           </div>
         ))}
-        {isSending && <div className="message assistant thinking">Thinking…</div>}
+        {isSending && (
+          <div className="message assistant thinking" aria-label="Assistant is thinking">
+            <span className="dot" />
+            <span className="dot" />
+            <span className="dot" />
+          </div>
+        )}
       </main>
 
-      <div className="suggestions">
-        {SUGGESTIONS.map((suggestion) => (
-          <button
-            key={suggestion}
-            type="button"
-            className="chip"
-            disabled={isSending}
-            onClick={() => sendMessage(suggestion)}
-          >
-            {suggestion}
-          </button>
-        ))}
-      </div>
+      {/* Hide the suggestions while a response is loading; they return
+          as soon as the full response has arrived. A suggestion that was
+          chosen is removed for good (until the chat is cleared). */}
+      {!isSending && visibleSuggestions.length > 0 && (
+        <div className="suggestions">
+          {visibleSuggestions.map((suggestion) => (
+            <button
+              key={suggestion}
+              type="button"
+              className="chip"
+              onClick={() => {
+                setUsedSuggestions((prev) =>
+                  prev.includes(suggestion) ? prev : [...prev, suggestion],
+                )
+                sendMessage(suggestion)
+              }}
+            >
+              {suggestion}
+            </button>
+          ))}
+        </div>
+      )}
 
       <form className="composer" onSubmit={handleSubmit}>
         <input

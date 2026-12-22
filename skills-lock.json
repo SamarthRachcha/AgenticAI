@@ -37,6 +37,11 @@
       "sourceType": "github",
       "skillPath": "skills/ai-ml/SKILL.md"
     },
+    "frontend-design": {
+      "source": "local portfolio-skill (~/.config/opencode/skills/frontend-design)",
+      "sourceType": "local",
+      "skillPath": "frontend-design/SKILL.md"
+    },
     "python-code-quality": {
       "source": "laurigates/claude-plugins",
       "commit": "f0fdbbc5402bac361e5d6ea125cfc7b94ad1c78e",
@@ -64,6 +69,16 @@
       "sourceType": "github",
       "skillPath": "plugins/python-development/skills/python-project-structure/SKILL.md",
       "computedHash": "b7d35eb6783ddf2a99c130dc570e47341fd78749024382a6f74d146024404918"
+    },
+    "ui-styling": {
+      "source": "local portfolio-skill (~/.config/opencode/skills/ui-styling)",
+      "sourceType": "local",
+      "skillPath": "ui-styling/SKILL.md"
+    },
+    "ui-ux-pro-max": {
+      "source": "local portfolio-skill (~/.config/opencode/skills/ui-ux-pro-max)",
+      "sourceType": "local",
+      "skillPath": "ui-ux-pro-max/SKILL.md"
     }
   }
 }

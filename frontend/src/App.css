@@ -26,6 +26,22 @@
   color: #f5f5f5;
 }
 
+/* One quiet page-load entrance for the header */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.header {
+  animation: page-in 0.35s ease-out both;
+}
+
 .clear-btn {
   background: transparent;
   color: #a3a3a3;
@@ -34,6 +50,7 @@
   padding: 6px 12px;
   font-size: 0.85rem;
   cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
 }
 
 .clear-btn:hover:not(:disabled) {
@@ -58,6 +75,45 @@
   padding: 20px;
   display: flex;
   flex-direction: column;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: #404040 transparent;
+}
+
+.chatbox::-webkit-scrollbar {
+  width: 8px;
+}
+
+.chatbox::-webkit-scrollbar-thumb {
+  background: #404040;
+  border-radius: 4px;
+}
+
+.chatbox::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Message entrance: fade + gentle rise, once, when the message appears */
+@keyframes message-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .message {
@@ -68,6 +124,7 @@
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
+  animation: message-in 0.28s ease-out both;
 }
 
 /* Only user text gets a bubble */
@@ -76,6 +133,7 @@
   border: 1px solid #404040;
   color: #f5f5f5;
   align-self: flex-end;
+  animation-name: bubble-in;
 }
 
 /* Assistant replies: plain text only, no bubble */
@@ -102,10 +160,42 @@
   font-family: inherit;
 }
 
+/* Typing indicator: three dots bouncing in sequence while waiting */
+@keyframes typing-bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.35;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
 .message.thinking {
-  opacity: 0.7;
-  font-style: italic;
-  color: #a3a3a3;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 4px;
+  animation: none;
+}
+
+.message.thinking .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #a3a3a3;
+  animation: typing-bounce 1.2s ease-in-out infinite;
+}
+
+.message.thinking .dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.message.thinking .dot:nth-child(3) {
+  animation-delay: 0.3s;
 }
 
 .suggestions {
@@ -125,11 +215,17 @@
   padding: 6px 12px;
   font-size: 0.85rem;
   cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .chip:hover:not(:disabled) {
   border-color: #737373;
   color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.chip:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .chip:disabled {
@@ -155,6 +251,15 @@
   font-family: inherit;
   background: #1f1f1f;
   color: #f5f5f5;
+  transition: border-color 0.2s ease;
+}
+
+.composer input:hover {
+  border-color: #404040;
+}
+
+.composer input:focus-visible {
+  border-color: #737373;
 }
 
 .composer input::placeholder {
@@ -174,10 +279,15 @@
   font-weight: bold;
   border-radius: 8px;
   cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
 }
 
 .composer button:hover:not(:disabled) {
   background: #ffffff;
+}
+
+.composer button:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .composer button:disabled {
@@ -203,5 +313,21 @@
 
   .header h1 {
     font-size: 1.2rem;
+  }
+}
+
+/* Respect reduced-motion preferences: no entrance/looping animation */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .chatbox {
+    scroll-behavior: auto;
   }
 }

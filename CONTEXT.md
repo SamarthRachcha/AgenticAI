@@ -31,7 +31,7 @@ of `SimpleFinancialAgent`, not the focus of this project).
 | `frontend/` | **React + Vite chatbot UI** (see §7.1). `src/App.jsx` posts `{query}` to `/ask`; Vite dev-proxies it to Flask |
 | `index.html` | Legacy static web chat UI (superseded by `frontend/`); hardcodes `http://127.0.0.1:5000/ask` |
 | `README.md` | Still only `# AgenticAI` |
-| `.agents/skills/`, `skills-lock.json` | Installed agent skills (not yet committed); see repo-root session notes |
+| `.agents/skills/`, `skills-lock.json` | Installed agent skills (13; see §7.3) |
 
 Deployment files: `requirements.txt` (backend deps + gunicorn) and
 `render.yaml` (Render Blueprint) — see §7.2. Versions are unpinned.
@@ -173,6 +173,19 @@ default 5000). Keep `FLASK_DEBUG` unset in production.
 After deploying, point the frontend at it: deploy `frontend/` (e.g. Vercel,
 with root directory `frontend`) with
 `VITE_API_URL=https://<your-backend>/ask`.
+
+### 7.3 Installed agent skills (`.agents/skills/`)
+
+13 skills, recorded in `skills-lock.json`:
+
+- **Python** (from the `asciifetch` project): `python-code-quality`,
+  `python-design-patterns`, `python-error-handling`, `python-project-structure`
+- **AI agents** (from `mayurrathi/awesome-agent-skills`): `ai-agent-bundle`,
+  `ai-agent-development`, `ai-agents-architect`, `ai-dev-workflows`,
+  `ai-engineer`, `ai-ml`
+- **UI** (used by the Portfolio project — its `context.md` credits UI/UX Pro Max
+  and frontend-design for its visual system; `ui-styling` covers its
+  shadcn/ui + Tailwind stack): `frontend-design`, `ui-ux-pro-max`, `ui-styling`
 
 ## 8. Agent behaviour
 
