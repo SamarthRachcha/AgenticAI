@@ -13,11 +13,23 @@ const WELCOME = {
     'or summarise the latest market news.\n\nTry one of the suggestions below, or ask your own question.',
 }
 
+// One example prompt per capability (teaching, each calculator, each news
+// tool) plus a multi-step one that exercises chained tool calls.
 const SUGGESTIONS = [
+  // Teaching
   'Explain diversification in simple terms',
+  // Calculators
   'Calculate compound interest on $10,000 at 7% for 10 years',
-  'I am 30 years old, want to retire at 65, have $10,000 saved, contribute $500 per month, expect 7% return',
+  'What is the ROI if I invested $2,500 and now have $4,000 over 4 years?',
+  'How should I allocate $50,000 with a moderate risk profile?',
+  'Project my retirement: age 30, retire at 65, $10,000 saved, $500 per month, 7% return',
+  'Compare an investment returning 8.5% with 12% risk vs one returning 10% with 20% risk',
+  // News / market data
   "What's the latest stock market news today?",
+  'Show me the current market summary for the major indices',
+  "What's the current price and P/E ratio for AAPL?",
+  // Multi-step (calculator + news in one question)
+  'Calculate compound interest on $10,000 at 7% for 10 years and check the latest market news',
 ]
 
 // Inline markdown (**bold**, *italic*, `code`) -> React nodes.
