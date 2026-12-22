@@ -7,6 +7,7 @@ Run from the AgenticAI repo root:
 import sys
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -287,6 +288,151 @@ class TestNewsAndMarketData(unittest.TestCase):
         out = fa.get_market_summary()
         self.assertIsInstance(out, str)
         self.assertTrue(out.strip())
+
+
+class FakeToolResponse:
+    def __init__(self, content="", tool_calls=None):
+        self.content = content
+        self.tool_calls = tool_calls or []
+
+
+class FakeToolLLM:
+    """Bindable fake LLM: returns queued responses, records every invoke."""
+
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+        self.bound_tools = None
+
+    def bind_tools(self, tools):
+        self.bound_tools = tools
+        return self
+
+    def invoke(self, messages):
+        self.calls.append(list(messages))
+        return self.responses.pop(0)
+
+
+def make_tool_agent(responses):
+    llm = FakeToolLLM(responses)
+    return fa.SimpleFinancialAgent(llm=llm), llm
+
+
+def tool_call(name, args, cid="call_1"):
+    return {"name": name, "args": args, "id": cid}
+
+
+class TestTypedToolCalls(unittest.TestCase):
+    def test_model_tool_call_uses_supplied_params(self):
+        agent, llm = make_tool_agent([
+            FakeToolResponse("", [tool_call("compound_interest", {
+                "principal": 5000, "rate": 0.06, "years": 5, "compounds_per_year": 1,
+            })]),
+            FakeToolResponse("It grows to the final amount shown."),
+        ])
+        result = agent.process_query_detailed(
+            "calculate compound interest on $5,000 at 6% for 5 years compounded annually"
+        )
+        self.assertIn("$6,691.13", result["response"])
+        self.assertTrue(any("compound interest" in s.lower() for s in result["steps"]))
+        self.assertTrue(any("verif" in s.lower() for s in result["steps"]))
+        # Second invoke must carry the tool result back to the model.
+        second_call_text = " ".join(
+            str(getattr(m, "content", "")) for m in llm.calls[1]
+        )
+        self.assertIn("$6,691.13", second_call_text)
+        self.assertIsNotNone(llm.bound_tools)
+
+    def test_multi_step_two_tools_sequentially(self):
+        agent, llm = make_tool_agent([
+            FakeToolResponse("", [tool_call("compound_interest", {
+                "principal": 10000, "rate": 0.07, "years": 10,
+            }, "c1")]),
+            FakeToolResponse("", [tool_call("market_news", {
+                "query": "stock market",
+            }, "c2")]),
+            FakeToolResponse("Combined answer using both results."),
+        ])
+        with unittest.mock.patch.object(
+            fa, "fetch_market_news", return_value="• Markets up (Wire)"
+        ):
+            result = agent.process_query_detailed(
+                "calculate compound interest on $10,000 at 7% for 10 years "
+                "and check the latest market news"
+            )
+        self.assertIn("Combined answer", result["response"])
+        joined_steps = " ".join(result["steps"]).lower()
+        self.assertIn("compound interest", joined_steps)
+        self.assertIn("news", joined_steps)
+        self.assertEqual(len(llm.calls), 3)
+
+    def test_missing_param_tool_error_is_verified_not_hallucinated(self):
+        agent, _ = make_tool_agent([
+            FakeToolResponse("", [tool_call("retirement", {
+                "current_age": 30, "retire_age": 65,
+                "current_savings": 10000, "expected_return": 0.07,
+                # monthly_contribution deliberately missing
+            })]),
+            FakeToolResponse("You will have $999,999 by retirement."),
+        ])
+        result = agent.process_query_detailed(
+            "I am 30, retire at 65, have $10,000 saved, expect 7% return"
+        )
+        self.assertNotIn("999,999", result["response"])
+        self.assertIn("monthly", result["response"].lower())
+
+    def test_invented_param_is_rejected_by_grounding(self):
+        # Live-observed failure: the model invented an "illustrative"
+        # $500/month the user never supplied and ran the calculator anyway.
+        agent, _ = make_tool_agent([
+            FakeToolResponse("", [tool_call("retirement", {
+                "current_age": 30, "retire_age": 65,
+                "current_savings": 10000, "monthly_contribution": 500,
+                "expected_return": 0.07,
+            })]),
+            FakeToolResponse("Total projected savings: $1,007,293 based on $500/month."),
+        ])
+        result = agent.process_query_detailed(
+            "I am 30 years old and want to retire at 65, I have $10,000 saved "
+            "and expect 7% return"
+        )
+        self.assertNotIn("1,007,293", result["response"])
+        self.assertIn("monthly_contribution", result["response"])
+
+    def test_invalid_param_tool_error_asks_for_correction(self):
+        agent, _ = make_tool_agent([
+            FakeToolResponse("", [tool_call("portfolio_allocation", {
+                "risk_level": "yolo", "investment_amount": 50000,
+            })]),
+            FakeToolResponse("Go with the yolo portfolio, $999,999 strong."),
+        ])
+        result = agent.process_query_detailed("portfolio allocation $50,000 yolo")
+        self.assertNotIn("999,999", result["response"])
+        self.assertIn("risk", result["response"].lower())
+
+    def test_no_tool_call_for_calculation_falls_back_to_specialist(self):
+        agent, _ = make_tool_agent([
+            FakeToolResponse("I calculated it in my head: lots of money."),
+            FakeToolResponse("explained by the specialist"),
+        ])
+        result = agent.process_query_detailed(
+            "calculate compound interest on $10,000 at 7% for 10 years"
+        )
+        self.assertIn("$20,096.61", result["response"])
+        self.assertNotIn("in my head", result["response"])
+
+    def test_tool_schemas_are_typed_and_complete(self):
+        names = {tool["function"]["name"] for tool in fa.TOOL_SCHEMAS}
+        self.assertEqual(names, {
+            "compound_interest", "roi", "portfolio_allocation", "retirement",
+            "compare_investments", "market_news", "market_summary", "stock_info",
+        })
+        retirement = next(
+            t for t in fa.TOOL_SCHEMAS if t["function"]["name"] == "retirement"
+        )
+        props = retirement["function"]["parameters"]["properties"]
+        self.assertEqual(props["current_age"]["type"], "integer")
+        self.assertEqual(props["monthly_contribution"]["type"], "number")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,12 @@ A small multi-agent financial assistant with three specialists:
 3. NEWS       - summarises real headlines from NewsAPI and, when the optional
                 ``yfinance`` package is installed, real market/stock data
 
+When the model supports tool calling, it plans multi-step work itself:
+it chooses typed tools (``TOOL_SCHEMAS``), Python executes and validates
+them, a verification gate rejects unsupported claims, and progress steps
+are recorded for the CLI/UI. The specialists above remain as the
+deterministic fallback.
+
 The assistant is used both interactively (``python Financial_Advisor.py``) and
 by the Flask app in ``app.py`` which imports :class:`SimpleFinancialAgent`.
 
@@ -23,6 +29,7 @@ Every response ends with an educational-only disclaimer, and any claim of
 "guaranteed" returns in an LLM reply gets an explicit warning prepended.
 """
 
+import json
 import logging
 import os
 import re
@@ -43,6 +50,8 @@ __all__ = [
     "get_market_summary",
     "get_stock_info",
     "classify_calculator_query",
+    "TOOL_SCHEMAS",
+    "execute_tool",
     "apply_disclaimer",
     "SimpleFinancialAgent",
     "main",
@@ -70,7 +79,7 @@ DISCLAIMER = (
 # ---------------------------------------------------------------------------
 
 try:  # pragma: no cover - exercised only when langchain-core is installed
-    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 except ImportError:  # pragma: no cover - fallback path
 
     class _Message:
@@ -88,6 +97,13 @@ except ImportError:  # pragma: no cover - fallback path
 
     class SystemMessage(_Message):
         pass
+
+    class ToolMessage(_Message):
+        def __init__(self, content="", tool_call_id=None, name=None, status=None, **kwargs):
+            super().__init__(content)
+            self.tool_call_id = tool_call_id
+            self.name = name
+            self.status = status
 
 
 def _content_to_text(content):
@@ -604,6 +620,364 @@ context of the user's question. If the data says it is unavailable, tell the
 user so plainly instead of inventing figures. Distinguish short-term noise
 from longer trends. Inform, do not predict prices or give trading advice."""
 
+TOOL_AGENT_PROMPT = """You are a financial assistant with typed tools. Work step by step:
+
+1. Understand the user's goal and decide which tool(s) it needs. Questions can
+   need several steps: use one tool, read its result, then call another tool
+   if needed (for example a calculation followed by a news lookup).
+2. For any calculation, market/news, or stock question you MUST call the
+   matching tool. Never compute figures or headlines yourself.
+3. Only supply tool arguments the user actually provided (in this message or
+   clearly in the conversation history). Never invent or guess values —
+   tool arguments are checked against what the user said, and invented
+   values are rejected. If a required value is missing, reply asking the
+   user for exactly that value instead of calling the tool.
+4. Base your final answer only on tool results returned to you. Explain what
+   the numbers mean, state assumptions, and if a tool result says data is
+   unavailable, say so plainly.
+5. Education only: no personalised financial advice, no price predictions,
+   and never promise guaranteed returns."""
+
+# ---------------------------------------------------------------------------
+# Typed tools (item 1) + validated execution (items 2-3)
+# The model chooses among these; sizing/calculation/news still happen in
+# deterministic Python. Schemas use the OpenAI-style function format that
+# LangChain's bind_tools() accepts.
+# ---------------------------------------------------------------------------
+
+
+def _tool_schema(name, description, properties, required):
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": {
+                "type": "object",
+                "properties": properties,
+                "required": required,
+            },
+        },
+    }
+
+
+def _num(description):
+    return {"type": "number", "description": description}
+
+
+def _int(description):
+    return {"type": "integer", "description": description}
+
+
+def _str(description, **extra):
+    return {"type": "string", "description": description, **extra}
+
+
+TOOL_SCHEMAS = [
+    _tool_schema(
+        "compound_interest",
+        "Calculate compound interest growth. Rate is a decimal (0.07 = 7%).",
+        {
+            "principal": _num("Initial amount invested"),
+            "rate": _num("Annual rate as a decimal, e.g. 0.07 for 7%"),
+            "years": _num("Time period in years"),
+            "compounds_per_year": _int("Compounding frequency per year (12=monthly, 1=annually); default 12"),
+        },
+        ["principal", "rate", "years"],
+    ),
+    _tool_schema(
+        "roi",
+        "Calculate ROI (total, and annualised when time_years is given).",
+        {
+            "initial_investment": _num("Initial amount invested"),
+            "final_value": _num("Current/final value"),
+            "time_years": _num("Holding period in years (optional)"),
+        },
+        ["initial_investment", "final_value"],
+    ),
+    _tool_schema(
+        "portfolio_allocation",
+        "Recommend a Stocks/Bonds/Cash allocation for a risk level and amount.",
+        {
+            "risk_level": _str(
+                "Risk profile", enum=["conservative", "moderate", "aggressive"]
+            ),
+            "investment_amount": _num("Total amount to allocate"),
+        },
+        ["risk_level", "investment_amount"],
+    ),
+    _tool_schema(
+        "retirement",
+        "Project retirement savings from current age/savings and monthly contributions.",
+        {
+            "current_age": _int("Current age in years"),
+            "retire_age": _int("Target retirement age"),
+            "current_savings": _num("Current retirement savings"),
+            "monthly_contribution": _num("Monthly contribution amount"),
+            "expected_return": _num("Expected annual return as a decimal, e.g. 0.07"),
+        },
+        ["current_age", "retire_age", "current_savings", "monthly_contribution", "expected_return"],
+    ),
+    _tool_schema(
+        "compare_investments",
+        "Compare two investments by Sharpe ratio (return per unit of risk, %).",
+        {
+            "investment1_return": _num("Investment 1 expected return %"),
+            "investment1_risk": _num("Investment 1 risk (std dev) %"),
+            "investment2_return": _num("Investment 2 expected return %"),
+            "investment2_risk": _num("Investment 2 risk (std dev) %"),
+        },
+        ["investment1_return", "investment1_risk", "investment2_return", "investment2_risk"],
+    ),
+    _tool_schema(
+        "market_news",
+        "Fetch recent financial news headlines about a query topic.",
+        {
+            "query": _str("News topic, e.g. 'stock market' or a company name"),
+            "max_articles": _int("Maximum articles to return (default 5)"),
+        },
+        ["query"],
+    ),
+    _tool_schema(
+        "market_summary",
+        "Get a summary of major market indices via Yahoo Finance (if available).",
+        {},
+        [],
+    ),
+    _tool_schema(
+        "stock_info",
+        "Get price/valuation info for one stock ticker via Yahoo Finance (if available).",
+        {"ticker": _str("Ticker symbol, e.g. AAPL")},
+        ["ticker"],
+    ),
+]
+
+TOOL_SCHEMAS_BY_NAME = {t["function"]["name"]: t["function"] for t in TOOL_SCHEMAS}
+
+_TOOL_LABELS = {
+    "compound_interest": "Calculating compound interest",
+    "roi": "Calculating ROI",
+    "portfolio_allocation": "Working out your portfolio allocation",
+    "retirement": "Projecting your retirement savings",
+    "compare_investments": "Comparing the investments (risk-adjusted)",
+    "market_news": "Fetching latest market news",
+    "market_summary": "Fetching the market summary",
+    "stock_info": "Looking up the stock information",
+}
+
+
+def _tool_label(name, args=None):
+    if name == "stock_info" and isinstance(args, dict) and args.get("ticker"):
+        return f"Looking up {str(args['ticker']).upper()} stock info"
+    return _TOOL_LABELS.get(name, f"Running {name}")
+
+
+def _validate_tool_args(name, args):
+    """Return a list of human-readable problems with typed tool arguments."""
+    function = TOOL_SCHEMAS_BY_NAME.get(name)
+    if function is None:
+        return [f"unknown tool '{name}'"]
+    params = function["parameters"]
+    properties = params["properties"]
+    problems = []
+    for field in params.get("required", []):
+        value = args.get(field)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            problems.append(f"missing required parameter '{field}'")
+    for field, value in args.items():
+        spec = properties.get(field)
+        if spec is None or value is None:
+            continue
+        ftype = spec.get("type")
+        if ftype == "string":
+            if not isinstance(value, str):
+                problems.append(f"parameter '{field}' must be a string")
+            elif "enum" in spec and value.strip().lower() not in spec["enum"]:
+                problems.append(
+                    f"parameter '{field}' must be one of {spec['enum']}, got {value!r}"
+                )
+        elif ftype in ("number", "integer"):
+            try:
+                numeric = float(value)
+            except (TypeError, ValueError):
+                problems.append(f"parameter '{field}' must be a number")
+                continue
+            if ftype == "integer" and not float(numeric).is_integer():
+                problems.append(f"parameter '{field}' must be an integer")
+    return problems
+
+
+def _coerce_tool_args(name, args):
+    properties = TOOL_SCHEMAS_BY_NAME[name]["parameters"]["properties"]
+    cleaned = {}
+    for field, value in args.items():
+        spec = properties.get(field)
+        if spec is None:
+            continue
+        if spec.get("type") == "number":
+            cleaned[field] = float(value)
+        elif spec.get("type") == "integer":
+            cleaned[field] = int(float(value))
+        elif spec.get("type") == "string":
+            cleaned[field] = str(value).strip()
+        else:
+            cleaned[field] = value
+    if name == "portfolio_allocation" and "risk_level" in cleaned:
+        cleaned["risk_level"] = cleaned["risk_level"].lower()
+    return cleaned
+
+
+def execute_tool(name, args):
+    """Execute one typed tool call. Never raises; returns a result record:
+    ``{"tool", "args", "ok", "output"|"error", "error_kind"?}``.
+    """
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except (TypeError, ValueError):
+            args = None
+    if not isinstance(args, dict):
+        return {
+            "tool": name, "args": {}, "ok": False,
+            "error_kind": "invalid_params",
+            "error": "tool arguments must be a JSON object",
+        }
+    problems = _validate_tool_args(name, args)
+    if problems:
+        kind = "missing_params" if any(p.startswith("missing") for p in problems) else "invalid_params"
+        return {
+            "tool": name, "args": args, "ok": False,
+            "error_kind": kind, "error": "; ".join(problems),
+        }
+    args = _coerce_tool_args(name, args)
+    try:
+        if name == "compound_interest":
+            output = calculate_compound_interest(
+                args["principal"], args["rate"], args["years"],
+                args.get("compounds_per_year", 12),
+            )
+        elif name == "roi":
+            output = calculate_roi(
+                args["initial_investment"], args["final_value"], args.get("time_years")
+            )
+        elif name == "portfolio_allocation":
+            output = calculate_portfolio_allocation(
+                args["risk_level"], args["investment_amount"]
+            )
+        elif name == "retirement":
+            output = calculate_retirement(
+                args["current_age"], args["retire_age"], args["current_savings"],
+                args["monthly_contribution"], args["expected_return"],
+            )
+        elif name == "compare_investments":
+            output = compare_investments(
+                args["investment1_return"], args["investment1_risk"],
+                args["investment2_return"], args["investment2_risk"],
+            )
+        elif name == "market_news":
+            output = fetch_market_news(
+                query=args.get("query", "stock market"),
+                max_articles=int(args.get("max_articles", 5)),
+            )
+            if not output:
+                return {
+                    "tool": name, "args": args, "ok": False,
+                    "error_kind": "unavailable",
+                    "error": "news headlines are unavailable (no NEWS_API_KEY or request failed)",
+                    "output": "Market news is currently unavailable.",
+                }
+        elif name == "market_summary":
+            output = get_market_summary()
+            if "unavailable" in output.lower():
+                return {
+                    "tool": name, "args": args, "ok": False,
+                    "error_kind": "unavailable",
+                    "error": "market summary unavailable (yfinance not installed)",
+                    "output": output,
+                }
+        elif name == "stock_info":
+            output = get_stock_info(args["ticker"])
+            if "unavailable" in output.lower():
+                return {
+                    "tool": name, "args": args, "ok": False,
+                    "error_kind": "unavailable",
+                    "error": "stock data unavailable (yfinance not installed)",
+                    "output": output,
+                }
+        else:  # pragma: no cover - validated above
+            return {
+                "tool": name, "args": args, "ok": False,
+                "error_kind": "invalid_params", "error": f"unknown tool '{name}'",
+            }
+    except ValueError as exc:
+        return {
+            "tool": name, "args": args, "ok": False,
+            "error_kind": "invalid_params", "error": str(exc),
+        }
+    except Exception as exc:  # tool failures must never crash the agent loop
+        logger.warning("Tool %s failed: %s", name, exc)
+        return {
+            "tool": name, "args": args, "ok": False,
+            "error_kind": "execution_error", "error": str(exc),
+        }
+    return {"tool": name, "args": args, "ok": True, "output": str(output)}
+
+
+def _verify_tool_outcome(final_text, records):
+    """Verify-and-retry gate (item 3): never let the final answer claim
+    results the tools did not produce.
+
+    - Missing/invalid tool inputs -> replace the answer with a clarification
+      asking for exactly what is needed (the model had its retry round via
+      the tool error message; if it hallucinated anyway, we override).
+    - A tool that ran but returned no usable output -> templated summary.
+    - Unavailable external data -> ensure the answer says so plainly.
+    """
+    input_failures = [
+        r for r in records
+        if not r["ok"] and r.get("error_kind") in ("missing_params", "invalid_params")
+    ]
+    if input_failures:
+        tools = ", ".join(sorted({r["tool"] for r in input_failures}))
+        details = "; ".join(r["error"] for r in input_failures)
+        return (
+            f"I need a bit more information before I can run {tools}: {details}. "
+            "Please provide the missing value(s) and I'll run it right away."
+        )
+    if not final_text or not final_text.strip():
+        outputs = [r["output"] for r in records if r["ok"] and r.get("output")]
+        if outputs:
+            return "\n\n".join(outputs)
+        unavailable = [r for r in records if not r["ok"]]
+        if unavailable:
+            return "I couldn't complete that: " + "; ".join(r["error"] for r in unavailable)
+    unavailable_failures = [
+        r for r in records if not r["ok"] and r.get("error_kind") == "unavailable"
+    ]
+    if unavailable_failures and not any(
+        word in final_text.lower()
+        for word in ("unavailable", "could not", "couldn't", "not available", "unable")
+    ):
+        tools = ", ".join(sorted({r["tool"] for r in unavailable_failures}))
+        final_text = f"{final_text.rstrip()}\n\nNote: live data from {tools} was unavailable."
+
+    # Calculator figures must actually reach the user: if the reply does not
+    # quote the amounts the calculator produced, append the verified block
+    # instead of trusting a vague paraphrase.
+    calc_tools = {"compound_interest", "roi", "portfolio_allocation", "retirement", "compare_investments"}
+    missing_blocks = []
+    for record in records:
+        if not record["ok"] or record["tool"] not in calc_tools or not record.get("output"):
+            continue
+        output = record["output"].strip()
+        amounts = re.findall(r"\$[\d,]+(?:\.\d+)?", output)
+        quoted = all(amount in final_text for amount in amounts) if amounts else output in final_text
+        if not quoted:
+            missing_blocks.append(output)
+    if missing_blocks:
+        final_text = f"{final_text.rstrip()}\n\nCalculation result:\n" + "\n\n".join(missing_blocks)
+    return final_text
+
 # ---------------------------------------------------------------------------
 # Real market data: NewsAPI headlines + optional yfinance (graceful fallback)
 # ---------------------------------------------------------------------------
@@ -799,6 +1173,9 @@ class SimpleFinancialAgent:
                 )
             self.llm = _create_llm(key, model or DEFAULT_MODEL, temperature)
         self.conversation_history = []
+        # Human-readable progress steps of the most recent query (item 5);
+        # surfaced to the CLI and the web UI via process_query_detailed().
+        self.last_steps = []
 
     # -- routing ------------------------------------------------------------
 
@@ -823,6 +1200,7 @@ class SimpleFinancialAgent:
     # -- specialists ---------------------------------------------------------
 
     def teaching_agent(self, query):
+        self.last_steps = ["Explaining the concept"]
         messages = [
             SystemMessage(content=TEACHING_PROMPT),
             *self.conversation_history,
@@ -833,6 +1211,7 @@ class SimpleFinancialAgent:
     def calculator_agent(self, query):
         kind, params, missing = classify_calculator_query(query)
         if missing:
+            self.last_steps = ["Checking which calculation this needs", "Asking for the missing values"]
             needed = "; ".join(missing)
             return (
                 "I can calculate that, but I need a bit more information. "
@@ -841,7 +1220,23 @@ class SimpleFinancialAgent:
         try:
             result = _run_calculation(kind, params)
         except ValueError as exc:
+            self.last_steps = ["Checking which calculation this needs", "Running the calculation"]
             return f"I couldn't run that calculation: {exc}"
+        self.last_steps = [
+            "Extracting the values from your message",
+            _tool_label(
+                {
+                    "compound_interest": "compound_interest",
+                    "roi": "roi",
+                    "portfolio_allocation": "portfolio_allocation",
+                    "retirement": "retirement",
+                    "compare_investments": "compare_investments",
+                }[kind],
+                params,
+            ),
+            "Verifying the calculation result",
+            "Explaining the result",
+        ]
         messages = [
             SystemMessage(content=CALCULATOR_PROMPT),
             *self.conversation_history,
@@ -853,6 +1248,7 @@ class SimpleFinancialAgent:
         return f"{result}\n\n{explanation}"
 
     def news_agent(self, query):
+        self.last_steps = ["Fetching the latest market data", "Summarising what it means"]
         lower = query.lower()
         data_parts = []
 
@@ -885,29 +1281,207 @@ class SimpleFinancialAgent:
         ]
         return _content_to_text(self.llm.invoke(messages).content)
 
+    # -- specialists (deterministic fallback path) ----------------------------
+
+    def _run_specialist(self, query):
+        """Original keyword-routed specialists; also the fallback when the
+        model/tool loop is unavailable or produces no tool calls for a
+        calculation/news question (which must never be answered from thin air)."""
+        agent_type = self.route_query(query)
+        logger.info("Routing query to %s agent", agent_type)
+        if agent_type == "teaching":
+            return self.teaching_agent(query)
+        if agent_type == "calculator":
+            return self.calculator_agent(query)
+        return self.news_agent(query)
+
+    # -- typed tool-calling loop (items 1-3) -----------------------------------
+
+    # Structural constants a model may supply without the user stating them
+    # as a number (compounding frequencies; article counts are presentational).
+    _GROUNDING_EXEMPTIONS = {
+        "compounds_per_year": {1.0, 4.0, 12.0, 52.0, 365.0},
+        "max_articles": None,  # any value allowed
+    }
+
+    @classmethod
+    def _grounded_numbers(cls, messages):
+        """Numbers the user (or prior conversation) actually supplied.
+
+        Includes each token as written and as a decimal fraction, so a
+        user saying "7%" grounds both 7 and 0.07.
+        """
+        allowed = set()
+        for message in messages:
+            if isinstance(message, SystemMessage):
+                continue
+            content = getattr(message, "content", "")
+            if not isinstance(content, str):
+                content = _content_to_text(content)
+            for token in re.findall(r"\d[\d,]*(?:\.\d+)?", content):
+                value = float(token.replace(",", ""))
+                allowed.add(value)
+                allowed.add(round(value / 100, 10))
+        return allowed
+
+    def _ungrounded_params(self, name, args, allowed_numbers):
+        """Numeric tool arguments whose values appear nowhere in what
+        the user said — i.e. the model invented them."""
+        function = TOOL_SCHEMAS_BY_NAME.get(name)
+        if function is None:
+            return []
+        ungrounded = []
+        for field, value in args.items():
+            spec = function["parameters"]["properties"].get(field)
+            if spec is None or spec.get("type") not in ("number", "integer"):
+                continue
+            if field in self._GROUNDING_EXEMPTIONS:
+                exempt_values = self._GROUNDING_EXEMPTIONS[field]
+                try:
+                    numeric = float(value)
+                except (TypeError, ValueError):
+                    continue
+                if exempt_values is None or numeric in exempt_values:
+                    continue
+            try:
+                numeric = float(value)
+            except (TypeError, ValueError):
+                continue
+            if not any(abs(numeric - allowed) < 1e-9 for allowed in allowed_numbers):
+                ungrounded.append(field)
+        return ungrounded
+
+    @staticmethod
+    def _extract_tool_calls(response):
+        calls = getattr(response, "tool_calls", None)
+        if calls:
+            return list(calls)
+        # Some providers only populate additional_kwargs.
+        raw = (getattr(response, "additional_kwargs", None) or {}).get("tool_calls") or []
+        extracted = []
+        for item in raw:
+            function = item.get("function") or {}
+            args = function.get("arguments")
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except (TypeError, ValueError):
+                    args = {}
+            extracted.append({
+                "name": function.get("name") or item.get("name"),
+                "args": args or {},
+                "id": item.get("id"),
+            })
+        return extracted
+
+    def _run_tool_agent(self, query, max_steps=4):
+        """Let the model plan and call typed tools in multiple steps.
+
+        Returns the verified final text, or ``None`` when this path should
+        not be used (no ``bind_tools`` support, or the model answered a
+        calculation/news question without calling any tool).
+        """
+        bind_tools = getattr(self.llm, "bind_tools", None)
+        if not callable(bind_tools):
+            return None
+        try:
+            bound_llm = bind_tools(TOOL_SCHEMAS)
+        except Exception as exc:  # provider/version differences
+            logger.warning("bind_tools unavailable (%s); using specialists", exc)
+            return None
+
+        messages = [
+            SystemMessage(content=TOOL_AGENT_PROMPT),
+            *self.conversation_history,
+            HumanMessage(content=query),
+        ]
+        allowed_numbers = self._grounded_numbers(messages)
+        records = []
+        response = None
+        for _ in range(max_steps):
+            response = bound_llm.invoke(messages)
+            tool_calls = self._extract_tool_calls(response)
+            if not tool_calls:
+                break
+            messages.append(response)
+            for call in tool_calls:
+                name = call.get("name")
+                args = call.get("args") or {}
+                self.last_steps.append(_tool_label(name, args))
+                ungrounded = self._ungrounded_params(name, args, allowed_numbers)
+                if ungrounded:
+                    # The model invented values the user never gave (e.g. an
+                    # "illustrative" $500/month). Reject before execution;
+                    # verification turns this into a clarification request.
+                    record = {
+                        "tool": name, "args": args, "ok": False,
+                        "error_kind": "invalid_params",
+                        "error": (
+                            "parameter(s) "
+                            + ", ".join(f"'{field}'" for field in ungrounded)
+                            + " were not provided by the user; do not invent values"
+                        ),
+                    }
+                else:
+                    record = execute_tool(name, args)
+                records.append(record)
+                messages.append(
+                    ToolMessage(
+                        content=json.dumps(record),
+                        tool_call_id=call.get("id"),
+                        name=name,
+                    )
+                )
+        else:
+            # Loop exhausted while the model still wants to call tools:
+            # verify whatever we have rather than spinning forever.
+            logger.warning("Tool loop hit max_steps=%s for query %r", max_steps, query)
+
+        final_text = _content_to_text(response.content) if response is not None else ""
+        if not records and self.route_query(query) != "teaching":
+            # Calculation/news questions must go through tools (or the
+            # deterministic specialists) — never accept unsupported claims.
+            logger.info("Model made no tool calls for %s query; falling back", self.route_query(query))
+            return None
+        if records:
+            self.last_steps.append("Verifying the tool results")
+        elif self.route_query(query) == "teaching":
+            self.last_steps = ["Explaining the concept"]
+        return _verify_tool_outcome(final_text, records)
+
     # -- entry point ----------------------------------------------------------
 
-    def process_query(self, query):
-        """Route, answer, record history (capped), and attach the disclaimer."""
+    def process_query_detailed(self, query):
+        """Answer a query and return ``{"response": str, "steps": [str]}``.
+
+        ``steps`` are the human-readable progress lines (item 5) shown by
+        the CLI/UI. History is recorded (capped) and the educational
+        disclaimer is attached, exactly as in :meth:`process_query`.
+        """
         if not query or not str(query).strip():
             raise ValueError("query must be a non-empty string")
         query = str(query)
-        agent_type = self.route_query(query)
-        logger.info("Routing query to %s agent", agent_type)
+        self.last_steps = []
 
-        if agent_type == "teaching":
-            response = self.teaching_agent(query)
-        elif agent_type == "calculator":
-            response = self.calculator_agent(query)
-        else:
-            response = self.news_agent(query)
+        response = None
+        try:
+            response = self._run_tool_agent(query)
+        except Exception as exc:  # any provider hiccup -> deterministic path
+            logger.warning("Tool-calling agent failed (%s); using specialists", exc)
+            response = None
+        if response is None:
+            response = self._run_specialist(query)
 
         response = apply_disclaimer(response)
         self.conversation_history.append(HumanMessage(content=query))
         self.conversation_history.append(AIMessage(content=response))
         if len(self.conversation_history) > 10:
             self.conversation_history = self.conversation_history[-10:]
-        return response
+        return {"response": response, "steps": list(self.last_steps)}
+
+    def process_query(self, query):
+        """Route, answer, record history (capped), and attach the disclaimer."""
+        return self.process_query_detailed(query)["response"]
 
 
 # ---------------------------------------------------------------------------
@@ -943,8 +1517,10 @@ def main():
             if user_input.lower() in ["quit", "exit", "bye"]:
                 print("\nThanks for using the Financial Assistant!\n")
                 break
-            response = agent.process_query(user_input)
-            print(f"\n{response}\n")
+            result = agent.process_query_detailed(user_input)
+            for step in result.get("steps", []):
+                print(f"  · {step}")
+            print(f"\n{result['response']}\n")
         except KeyboardInterrupt:
             print("\nThank you for using the Financial Assistant!\n")
             break

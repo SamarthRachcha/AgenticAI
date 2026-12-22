@@ -107,9 +107,10 @@ export default function App() {
         typeof data.response === 'string' && data.response.trim()
           ? data.response
           : 'The assistant returned an empty response. Please try again.'
+      const steps = Array.isArray(data.steps) ? data.steps : []
       setMessages((prev) => [
         ...prev,
-        { id: idRef.current++, role: 'assistant', content: reply },
+        { id: idRef.current++, role: 'assistant', content: reply, steps },
       ])
     } catch (err) {
       const isNetworkError = err instanceof TypeError
@@ -165,7 +166,19 @@ export default function App() {
         {messages.map((message) => (
           <div key={message.id} className={`message ${message.role}`}>
             {message.role === 'assistant' ? (
-              <AssistantContent content={message.content} />
+              <>
+                <AssistantContent content={message.content} />
+                {message.steps?.length > 0 && (
+                  <div className="tool-steps">
+                    <div className="tool-steps-title">What I did</div>
+                    <ul>
+                      {message.steps.map((step, index) => (
+                        <li key={index}>{step}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
             ) : (
               message.content
             )}

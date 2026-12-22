@@ -47,6 +47,20 @@ query ─▶ route_query() ─┬─▶ teaching_agent()    LLM + history
 apply_disclaimer() ─▶ append Human/AI pair to history (last 10 kept) ─▶ return
 ```
 
+When the model supports tool calling (the normal deployed path), it runs
+first instead of the keyword routing above: the model may call typed tools
+(`TOOL_SCHEMAS` — the five calculators plus `market_news`, `market_summary`,
+`stock_info`) over multiple steps, Python validates + executes each call
+(`execute_tool()`), results are fed back as `ToolMessage`s, and a
+verification gate (`_verify_tool_outcome()`) rejects answers that claim
+results the tools did not produce (missing/invalid inputs → clarification;
+unquoted calculator figures → the verified block is appended). If tool
+calling is unavailable, errors, or the model answers a calculation/news
+question without calling a tool, the keyword specialists above are the
+fallback. Every query records human-readable progress `steps`
+(`process_query_detailed()`), returned by `POST /ask` as `steps` and shown
+in the UI under the reply ("What I did"); validation errors are HTTP 400.
+
 ## 4. Routing — `route_query()`
 
 Checked in order:
