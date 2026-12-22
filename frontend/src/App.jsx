@@ -117,7 +117,9 @@ export default function App() {
           id: idRef.current++,
           role: 'assistant',
           content: isNetworkError
-            ? 'Could not reach the backend. Make sure it is running ' +
+            ? `Could not reach the backend at ${API_URL}. ` +
+              'Check that VITE_API_URL points to your deployed backend ' +
+              '(with /ask), or that the local backend is running ' +
               '(`python app.py` on port 5000), then try again.'
             : `Error: ${err.message}`,
         },
