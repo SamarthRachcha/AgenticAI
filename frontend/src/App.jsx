@@ -85,6 +85,9 @@ export default function App() {
   const [messages, setMessages] = useState([WELCOME])
   // Suggestions the user has already chosen: they stop being offered.
   const [usedSuggestions, setUsedSuggestions] = useState([])
+  // Whether the example-prompt row is visible (the X dismisses it; Clear chat
+  // brings it back, same as chosen suggestions).
+  const [showSuggestions, setShowSuggestions] = useState(true)
   const [input, setInput] = useState('')
   const [isSending, setIsSending] = useState(false)
   const messagesRef = useRef(null)
@@ -153,6 +156,7 @@ export default function App() {
     if (isSending) return
     setMessages([WELCOME])
     setUsedSuggestions([])
+    setShowSuggestions(true)
     setInput('')
   }
 
@@ -208,23 +212,34 @@ export default function App() {
       {/* Hide the suggestions while a response is loading; they return
           as soon as the full response has arrived. A suggestion that was
           chosen is removed for good (until the chat is cleared). */}
-      {!isSending && visibleSuggestions.length > 0 && (
-        <div className="suggestions">
-          {visibleSuggestions.map((suggestion) => (
-            <button
-              key={suggestion}
-              type="button"
-              className="chip"
-              onClick={() => {
-                setUsedSuggestions((prev) =>
-                  prev.includes(suggestion) ? prev : [...prev, suggestion],
-                )
-                sendMessage(suggestion)
-              }}
-            >
-              {suggestion}
-            </button>
-          ))}
+      {!isSending && showSuggestions && visibleSuggestions.length > 0 && (
+        <div className="suggestions-wrap">
+          <button
+            type="button"
+            className="suggestions-close"
+            onClick={() => setShowSuggestions(false)}
+            aria-label="Hide example prompts"
+            title="Hide example prompts"
+          >
+            ×
+          </button>
+          <div className="suggestions">
+            {visibleSuggestions.map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setUsedSuggestions((prev) =>
+                    prev.includes(suggestion) ? prev : [...prev, suggestion],
+                  )
+                  sendMessage(suggestion)
+                }}
+              >
+                {suggestion}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

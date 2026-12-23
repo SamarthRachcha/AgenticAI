@@ -198,13 +198,52 @@
   animation-delay: 0.3s;
 }
 
-.suggestions {
+.suggestions-wrap {
+  position: relative;
   width: 100%;
   max-width: 800px;
+  margin-top: 12px;
+}
+
+.suggestions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 12px;
+  padding-right: 36px;
+}
+
+.suggestions-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #1f1f1f;
+  color: #a3a3a3;
+  border: 1px solid #333333;
+  border-radius: 50%;
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.suggestions-close:hover {
+  border-color: #737373;
+  color: #ffffff;
+  transform: scale(1.05);
+}
+
+.suggestions-close:active {
+  transform: scale(0.95);
+}
+
+.suggestions-close:focus-visible {
+  outline: 2px solid #a3a3a3;
+  outline-offset: 2px;
 }
 
 .chip {
